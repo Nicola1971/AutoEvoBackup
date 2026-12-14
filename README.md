@@ -1,4 +1,4 @@
-# AutoEvoBackup 2.0.0 for Evolution CMS 1.4.x and 3.x
+# AutoEvoBackup 2.0.1 for Evolution CMS 1.4.x and 3.x
 
 Automatic EvoBackup on system events.
 
