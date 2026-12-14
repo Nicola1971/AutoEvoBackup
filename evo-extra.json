@@ -4,5 +4,6 @@
   "name_in_evo": "AutoEvoBackup",
   "category": "Utilities",
   "description": "Automatic EvoBackup on system events (requires EvoBackup 2.0) - Evolution CMS 1.4.x and 3.x",
-  "author": "Nicola1971"
+  "author": "Nicola1971",
+  "image": "assets/plugins/autoevobackup/thumb.webp"
 }
