@@ -1,56 +1,18 @@
-# AutoEvoBackup
+# AutoEvoBackup 2.0.0 for Evolution CMS 1.4.x and 3.x
 
-**Automatic EvoBackup on system events**
+Automatic EvoBackup on system events.
 
-https://www.youtube.com/watch?v=VQMrsLxolHE
+**more info and instructions**: https://www.tattoocms.it/extras/plugins/autoevobackup.html
 
-Based on **EvoBackup** Module https://github.com/Nicola1971/EvoBackup
+Requires the **[EvoBackup 2.0](https://github.com/Nicola1971/EvoBackup)** module, Evolution CMS 1.4.x or 3.x (tested on 1.4.37 and 3.5.12), PHP 7.4 – 8.4.
+The same package works on both versions.
 
-and 
+## Features
 
-**AutoBackupIncremental** by xyzvisual https://modx.com/extras/package/autobackupincremental 
-
-AutoEvoBackup generates db only or db+files backup of a modx evolution website, when a user fires a modx system event.
-For example, you can make backup before or after document save, before logout from manager, or after the login...
-
-This plugin works standalone, but is suggested to use with **EvoBackup Module**, as backup manager to view download or delete backup .zip archives.
-https://github.com/Nicola1971/EvoBackup
-
-
-# Backup Modes:
-
-* Choosing dbonly, backups are saved into default Evo db backup directory (assets/backup)
-* Choosing db+files (light,medium,full) files backups are saved into EvoBackup folder (root/_evobackup_archives) and you can choose to include (copy or move) the .sql file to zip.
-
-# Manager Roles Options:
-
-You can set wich manager user Run the Backup when fires the System Event. 
-
-### Available options:
-* All // run backup for All
-* AdminOnly // run backup only for Admin role 1
-* AdminExcluded // run backup for all manager users excluded Admin role 1
-* ThisRoleOnly // run backup only for "this" role id
-* ThisUserOnly // run backup only for "this" username
-
-# Plugin System Events:
-
-You can run the plugin at any modx evo system events and run the backup for one or more events.
-Some suggested events:
-
-* OnManagerLogin // backup just after a user login
-* OnBeforeManagerLogout // backup when user logout from manager
-* OnBeforeDocFormSave // backup before user save a doc (saving previous data)
-* OnDocFormSave // backup when user save a doc (saving new data)
-
-### similiar events:
-
-OnBeforeChunkFormSave, 	OnChunkFormSave, OnBeforeModFormSave, OnModFormSave, OnModFormDelete, OnBeforeSnipFormSave, OnSnipFormSave, OnBeforeTempFormSave, OnTempFormSave, OnBeforeUserFormSave, OnUserFormSave, nUserFormDelete, OnBeforeWUsrFormDelete, OnWUsrFormDelete...
-
-Install:
-- Install with package Manager
-- create a folder in root: /_evobackup_archives
-
-
-
-
+* Database or database + files backup when a system event fires (ie OnBeforeManagerLogout, OnManagerLogin, OnBeforeDocFormSave, OnDocFormSave...)
+* Backup modes: dbonly, light, medium, full (same presets of the EvoBackup module)
+* Run the backup for all users, admins only, all but admins, one role or one user
+* Optional: root files, up to 5 custom files or folders, .sql included in the zip
+* Keeps the last N automatic backups, older ones are deleted
+* Uses the folders and settings of the EvoBackup module: automatic backups are listed, downloaded and restored from the module
+* Optional email with the name of the backup and a link to the manager
