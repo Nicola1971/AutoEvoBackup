@@ -1,6 +1,6 @@
 <?php
 /**
- * AutoEvoBackup 2.0.0 - automatic EvoBackup on system events
+ * AutoEvoBackup 2.0.1 - automatic EvoBackup on system events
  * Evolution CMS 1.4.x and 3.x, PHP 7.4 - 8.4
  *
  * Requires the EvoBackup 2.0 module (assets/modules/evobackup/): same classes,
@@ -207,6 +207,7 @@ try {
         }
     }
 } catch (Throwable $e) {
+    evb_db_alive($modx);
     $modx->logEvent(0, 3, 'AutoEvoBackup (' . evb_h($aebEvent) . '): ' . evb_h($e->getMessage()), 'AutoEvoBackup');
     return;
 }
@@ -231,6 +232,8 @@ if ($zipName !== '') {
     $aebRotate($aebBackupDir, 'zip', '_auto_bkp');
 }
 
+// the connection of Evo may have been closed by the server during a long backup
+evb_db_alive($modx);
 $aebResult = ($zipName !== '') ? $zipName : $sqlName;
 $modx->logEvent(0, 1, 'Automatic backup (' . evb_h($aebEvent) . ', ' . evb_h($aebUser) . '): ' . evb_h($aebResult)
     . ' - ' . evb_h(evb_ph($aebLang['db_summary'], array('tables' => $dbStats['tables'], 'rows' => $dbStats['rows'], 'size' => evb_size($dbStats['bytes'])))), 'AutoEvoBackup');

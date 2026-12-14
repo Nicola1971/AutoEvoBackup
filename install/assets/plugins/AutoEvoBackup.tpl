@@ -6,7 +6,7 @@
  *
  * @author    Nicola Lambathakis
  * @category    plugin
- * @version    2.0.0
+ * @version    2.0.1
  * @license	 http://www.gnu.org/copyleft/gpl.html GNU Public License (GPL)
  * @internal    @events OnBeforeManagerLogout
  * @internal    @disabled  1
@@ -16,7 +16,7 @@
  */
 
 /**
- * AutoEvoBackup 2.0.0 - Evolution CMS 1.4.x and 3.x
+ * AutoEvoBackup 2.0.1 - Evolution CMS 1.4.x and 3.x
  * Requires the EvoBackup 2.0 module
  */
 return include (defined('EVO_BASE_PATH') ? EVO_BASE_PATH : MODX_BASE_PATH) . 'assets/plugins/autoevobackup/autoevobackup.plugin.php';
