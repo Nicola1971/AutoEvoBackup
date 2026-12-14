@@ -3,7 +3,7 @@
  * AutoEvoBackup 2.0.1 - automatic EvoBackup on system events
  * Evolution CMS 1.4.x and 3.x, PHP 7.4 - 8.4
  *
- * Requires the EvoBackup 2.0 module (assets/modules/evobackup/): same classes,
+ * Requires the EvoBackup 2.0.1 module (assets/modules/evobackup/): same classes,
  * same folders and settings (Backup Directory, Dump logs tables) of the module.
  *
  * Included by the plugin code (install/assets/plugins/AutoEvoBackup.tpl) inside
@@ -25,7 +25,7 @@ $aebEvent = isset($modx->event->name) ? (string)$modx->event->name : '';
 
 // ------------------------------------------------------------------ EvoBackup 2.0
 if (!is_file($aebEvb . 'classes/EvoBackupDumper.php') || !is_file($aebEvb . 'includes/functions.php')) {
-    $modx->logEvent(0, 2, 'AutoEvoBackup 2.0 requires the EvoBackup 2.0 module (assets/modules/evobackup/). No backup created.', 'AutoEvoBackup');
+    $modx->logEvent(0, 2, 'AutoEvoBackup 2.0.1 requires the EvoBackup 2.0.1 module (assets/modules/evobackup/). No backup created.', 'AutoEvoBackup');
     return;
 }
 if (!defined('IN_MANAGER_MODE')) {
@@ -168,7 +168,7 @@ try {
     $dbStats = $dumper->dumpToFile($aebSqlDir . $sqlName, array(
         'skip_data'   => $skipData,
         'generator'   => $aebSiteTitle,
-        'description' => 'AutoEvoBackup 2.0.0 - ' . $aebEvent . ' - ' . $aebUser,
+        'description' => 'AutoEvoBackup 2.0.1 - ' . $aebEvent . ' - ' . $aebUser,
     ));
 
     if ($aebP['bkpmode'] !== 'dbonly') {
