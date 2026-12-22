@@ -1,6 +1,6 @@
 <?php
 /**
- * AutoEvoBackup 2.0.1 - automatic EvoBackup on system events
+ * AutoEvoBackup 2.0.2 - automatic EvoBackup on system events
  * Evolution CMS 1.4.x and 3.x, PHP 7.4 - 8.4
  *
  * Requires the EvoBackup 2.0.1 module (assets/modules/evobackup/): same classes,
@@ -47,10 +47,12 @@ $aebP = array(
     'ThisRole'          => isset($ThisRole) ? trim((string)$ThisRole) : '',
     'ThisUser'          => isset($ThisUser) ? trim((string)$ThisUser) : '',
     'bkpmode'           => isset($bkpmode) ? (string)$bkpmode : 'dbonly',
-    'rootfiles'         => isset($rootfiles) && (string)$rootfiles === '1',
-    'zipdb'             => isset($zipdb) && (string)$zipdb === '1',
-    'deletesql'         => isset($deletesql) && (string)$deletesql === '1',
-    'customfiles'       => isset($customfiles) && (string)$customfiles === '1',
+    // yes/no (2.0.2); 1/0 of the saved settings of the older versions still work
+    'rootfiles'         => isset($rootfiles) && in_array((string)$rootfiles, array('yes', '1'), true),
+    'zipdb'             => isset($zipdb) && in_array((string)$zipdb, array('yes', '1'), true),
+    'deletesql'         => isset($deletesql) && in_array((string)$deletesql, array('yes', '1'), true),
+    'customfiles'       => isset($customfiles) && in_array((string)$customfiles, array('yes', '1'), true),
+    'logBackups'        => isset($logBackups) && in_array((string)$logBackups, array('yes', '1'), true),
     'number_of_backups' => isset($number_of_backups) ? (int)$number_of_backups : 6,
     'sendEmail'         => isset($sendEmail) && (string)$sendEmail === 'yes',
     'SendTo'            => isset($SendTo) ? (string)$SendTo : '',
@@ -168,7 +170,7 @@ try {
     $dbStats = $dumper->dumpToFile($aebSqlDir . $sqlName, array(
         'skip_data'   => $skipData,
         'generator'   => $aebSiteTitle,
-        'description' => 'AutoEvoBackup 2.0.1 - ' . $aebEvent . ' - ' . $aebUser,
+        'description' => 'AutoEvoBackup 2.0.2 - ' . $aebEvent . ' - ' . $aebUser,
     ));
 
     if ($aebP['bkpmode'] !== 'dbonly') {
@@ -235,8 +237,10 @@ if ($zipName !== '') {
 // the connection of Evo may have been closed by the server during a long backup
 evb_db_alive($modx);
 $aebResult = ($zipName !== '') ? $zipName : $sqlName;
-$modx->logEvent(0, 1, 'Automatic backup (' . evb_h($aebEvent) . ', ' . evb_h($aebUser) . '): ' . evb_h($aebResult)
+if ($aebP['logBackups']) {
+    $modx->logEvent(0, 1, 'Automatic backup (' . evb_h($aebEvent) . ', ' . evb_h($aebUser) . '): ' . evb_h($aebResult)
     . ' - ' . evb_h(evb_ph($aebLang['db_summary'], array('tables' => $dbStats['tables'], 'rows' => $dbStats['rows'], 'size' => evb_size($dbStats['bytes'])))), 'AutoEvoBackup');
+}
 
 // ------------------------------------------------------------------ email (link to the module, login required)
 if ($aebP['sendEmail']) {
