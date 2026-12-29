@@ -1,10 +1,11 @@
 <?php
 /**
- * AutoEvoBackup 2.0.2 - automatic EvoBackup on system events
+ * AutoEvoBackup 2.1.0 - automatic EvoBackup on system events
  * Evolution CMS 1.4.x and 3.x, PHP 7.4 - 8.4
  *
- * Requires the EvoBackup 2.0.1 module (assets/modules/evobackup/): same classes,
- * same folders and settings (Backup Directory, Dump logs tables) of the module.
+ * Requires the EvoBackup 2.1.0 module (assets/modules/evobackup/): same classes, same
+ * types of backup, and its settings: folders, limits, log tables, other tables,
+ * compression, custom files and folders.
  *
  * Included by the plugin code (install/assets/plugins/AutoEvoBackup.tpl) inside
  * evalPlugin(): the plugin properties are local variables.
@@ -23,23 +24,26 @@ $aebBase = rtrim(str_replace('\\', '/', defined('EVO_BASE_PATH') ? EVO_BASE_PATH
 $aebEvb = $aebBase . 'assets/modules/evobackup/';
 $aebEvent = isset($modx->event->name) ? (string)$modx->event->name : '';
 
-// ------------------------------------------------------------------ EvoBackup 2.0
-if (!is_file($aebEvb . 'classes/EvoBackupDumper.php') || !is_file($aebEvb . 'includes/functions.php')) {
-    $modx->logEvent(0, 2, 'AutoEvoBackup 2.0.1 requires the EvoBackup 2.0.1 module (assets/modules/evobackup/). No backup created.', 'AutoEvoBackup');
-    return;
-}
-if (!defined('IN_MANAGER_MODE')) {
-    define('IN_MANAGER_MODE', true); // required by includes/functions.php of EvoBackup
-}
-require_once $aebEvb . 'classes/EvoBackupDumper.php';
-require_once $aebEvb . 'classes/EvoBackupArchiver.php';
-require_once $aebEvb . 'includes/functions.php';
+$aebVersion = '2.1.0';
 
-// one backup for each event in the same request
-if (isset($GLOBALS['autoevobackup_done'][$aebEvent])) {
+// ------------------------------------------------------------------ when
+// Only in the manager. On Evo 3 the login and logout events are the same for the
+// users of the website: they must not start a backup.
+if (!defined('IN_MANAGER_MODE') || IN_MANAGER_MODE !== true) {
     return;
 }
-$GLOBALS['autoevobackup_done'][$aebEvent] = true;
+$aebLogout = in_array($aebEvent, array('OnBeforeManagerLogout', 'OnManagerLogout', 'OnBeforeUserLogout', 'OnUserLogout'), true);
+if ($aebLogout && strpos($aebEvent, 'OnBefore') === 0
+    && (empty($_SESSION['mgrValidated']) || (isset($userid) && (int)$userid !== (int)$_SESSION['mgrInternalKey']))) {
+    return; // not the manager user
+}
+// one backup for each event in the same request, and one for each logout whatever
+// the events are (Evo 1.4 and 3.5: OnBeforeManagerLogout, 3.1: OnBeforeUserLogout)
+$aebOnce = $aebLogout ? 'logout' : $aebEvent;
+if (isset($GLOBALS['autoevobackup_done'][$aebOnce])) {
+    return;
+}
+$GLOBALS['autoevobackup_done'][$aebOnce] = true;
 
 // ------------------------------------------------------------------ properties
 $aebP = array(
@@ -71,6 +75,9 @@ if (!in_array($aebP['bkpmode'], array('dbonly', 'light', 'medium', 'full'), true
 // ------------------------------------------------------------------ who
 $aebRole = isset($_SESSION['mgrRole']) ? (int)$_SESSION['mgrRole'] : 0;
 $aebUser = (string)$modx->getLoginUserName();
+if ($aebUser === '' && $aebLogout && isset($username)) {
+    $aebUser = (string)$username; // after the logout the session is already empty
+}
 switch ($aebP['allow_backup']) {
     case 'All':
         $aebRun = true;
@@ -91,6 +98,17 @@ switch ($aebP['allow_backup']) {
         $aebRun = false;
 }
 if (!$aebRun) {
+    return;
+}
+
+// ------------------------------------------------------------------ EvoBackup 2.1
+if (is_file($aebEvb . 'classes/EvoBackupDumper.php') && is_file($aebEvb . 'includes/functions.php')) {
+    require_once $aebEvb . 'classes/EvoBackupDumper.php';
+    require_once $aebEvb . 'classes/EvoBackupArchiver.php';
+    require_once $aebEvb . 'includes/functions.php';
+}
+if (!function_exists('evb_items')) {
+    $modx->logEvent(0, 3, 'AutoEvoBackup ' . $aebVersion . ' requires the EvoBackup module 2.1.0 or later: install or update it with Extras. No backup created.', 'AutoEvoBackup');
     return;
 }
 
@@ -134,6 +152,7 @@ if (evb_cfg($modx, 'snapshot_path') !== '') {
     $aebSqlDir = $aebBase . 'assets/backup/';
 }
 $dumpLogs = in_array($aebM('dump_logs', 'false'), array('true', '1'), true);
+$aebGzip = $aebM('sql_gzip', 'no') === 'yes' && function_exists('gzopen');
 $skipData = $dumpLogs ? array() : array($dbCfg['prefix'] . 'event_log', $dbCfg['prefix'] . 'manager_log');
 $aebLang = evb_load_lang($aebEvb . 'lang/', evb_cfg($modx, 'manager_language', 'english'));
 $aebSiteTitle = (string)evb_cfg($modx, 'site_name');
@@ -162,64 +181,178 @@ foreach (array($aebSqlDir, $aebBackupDir) as $dir) {
     }
 }
 
-$sqlName = evb_unique_name($aebSqlDir, $aebStamp . '_' . ($aebUserSlug !== '' ? $aebUserSlug . '_' : '') . 'auto_db_bkp.sql');
+// one operation at a time, together with the module
+$aebLock = evb_lock($aebBackupDir, 3);
+if (!$aebLock) {
+    $modx->logEvent(0, 2, 'AutoEvoBackup (' . evb_h($aebEvent) . ', ' . evb_h($aebUser) . '): another backup, restore or extraction is running. No backup created.', 'AutoEvoBackup');
+    return;
+}
+// second click on Logout while the first one was making its backup: already done
+if ($aebLogout && $aebUserSlug !== '' && isset($_SERVER['REQUEST_TIME'])) {
+    clearstatcache();
+    foreach (array($aebSqlDir => 'sql', $aebBackupDir => 'zip') as $dir => $ext) {
+        foreach (evb_list_files($dir, $ext) as $f) {
+            if ($f['time'] < (int)$_SERVER['REQUEST_TIME']) {
+                break; // newest first
+            }
+            if (strpos($f['name'], '_' . $aebUserSlug . '_auto_') !== false) {
+                evb_unlock($aebLock);
+                return;
+            }
+        }
+    }
+}
+if ($aebLock !== true) {
+    evb_clean_partials(array($aebBackupDir, $aebSqlDir)); // nothing is running: left by a killed backup
+}
+evb_lock_mark($aebLock, true);
+ignore_user_abort(true);
+
+// a time or memory limit stops PHP without exceptions: the partial files are deleted
+$aebState = new stdClass();
+$aebState->running = true;
+register_shutdown_function(function () use ($aebState, $aebLock, $aebBackupDir, $aebSqlDir, $modx, $aebEvent) {
+    if (!$aebState->running) {
+        return;
+    }
+    evb_clean_partials(array($aebBackupDir, $aebSqlDir));
+    evb_unlock($aebLock);
+    try {
+        evb_db_alive($modx);
+        $modx->logEvent(0, 3, 'AutoEvoBackup (' . evb_h($aebEvent) . '): the backup was stopped by the server (time or memory limit). Raise the limits in the configuration of the EvoBackup module or choose a smaller backup mode.', 'AutoEvoBackup');
+    } catch (Throwable $e) {
+    }
+});
+
+$aebAbout = 'AutoEvoBackup ' . $aebVersion . ' - ' . $aebEvent . ($aebUser !== '' ? ' - ' . $aebUser : '');
+$aebZipDb = $aebP['bkpmode'] !== 'dbonly' && $aebP['zipdb'];
+$aebDeleteSql = $aebZipDb && $aebP['deletesql'];
+$sqlExt = ($aebGzip && !$aebDeleteSql) ? '.sql.gz' : '.sql';
+$sqlName = evb_unique_name($aebSqlDir, $aebStamp . '_' . ($aebUserSlug !== '' ? $aebUserSlug . '_' : '') . 'auto_db_bkp' . $sqlExt);
 $zipName = '';
+$aebTmp = '';
+$aebError = '';
 try {
     evb_raise_limits($aebM('db_t_limit', '600'), $aebM('db_m_limit', '256M'));
     $dumper = new EvoBackupDumper($dbCfg);
-    $dbStats = $dumper->dumpToFile($aebSqlDir . $sqlName, array(
+    $part = $aebSqlDir . 'evb_' . bin2hex(random_bytes(6)) . $sqlExt . '.part';
+    $extraTables = $aebM('extra_tables', '');
+    $dbStats = $dumper->dumpToFile($part, array(
+        'extra'       => $extraTables !== '' ? evb_match_tables($extraTables, array_keys($dumper->getOtherTables())) : array(),
         'skip_data'   => $skipData,
+        'live'        => array($dbCfg['prefix'] . 'active_users', $dbCfg['prefix'] . 'active_user_locks', $dbCfg['prefix'] . 'active_user_sessions'),
         'generator'   => $aebSiteTitle,
-        'description' => 'AutoEvoBackup 2.0.2 - ' . $aebEvent . ' - ' . $aebUser,
+        'description' => $aebAbout,
     ));
+    if (!@rename($part, $aebSqlDir . $sqlName)) {
+        throw new RuntimeException('Unable to rename the temporary file to ' . $sqlName);
+    }
 
     if ($aebP['bkpmode'] !== 'dbonly') {
         if (!class_exists('ZipArchive')) {
             throw new RuntimeException('The PHP zip extension (ZipArchive) is not installed: only the database has been saved');
         }
         evb_raise_limits($aebM('zip_t_limit', '600'), $aebM('zip_m_limit', '256M'));
-        // same presets of the module: light, medium, full
-        $presets = array(
-            'light'  => array('dumptemplates', 'dumpfiles', 'dumpimages', 'dumpviews'),
-            'medium' => array('dumptemplates', 'dumpfiles', 'dumpimages', 'dumpviews', 'dumpmodules', 'dumpplugins',
-                              'dumpsnippets', 'dumptvs', 'dumplib', 'dumpjs', 'dumpconfig', 'dumpcoreconfig', 'dumprobots'),
-            'full'   => array('dumpassets', 'dumpmanager', 'dumpcore', 'dumpcoreconfig', 'dumpviews',
-                              'dumpindex', 'dumphtaccess', 'dumprobots'),
-        );
-        $post = array_fill_keys($presets[$aebP['bkpmode']], '1');
-        if ($aebP['rootfiles']) {
-            $post['dumpindex'] = $post['dumphtaccess'] = $post['dumprobots'] = '1';
+
+        // same types of the module, read from the folders of the site
+        $custom = array();
+        for ($i = 1; $i <= 5; $i++) {
+            $custom[] = $aebM('customfold' . $i, '');
         }
         if ($aebP['customfiles']) {
-            for ($i = 1; $i <= 5; $i++) {
-                $post['dumpcustomfold' . $i] = '1';
+            $custom = array_merge($custom, array_values($aebP['custom']));
+        }
+        $items = evb_items($aebBase, $aebCore, $custom, array($aebBackupDir, $aebExtractDir));
+        $add = $aebP['rootfiles'] ? array('index.php', '.htaccess', 'robots.txt') : array();
+        if ($aebP['customfiles']) {
+            foreach ($custom as $rel) {
+                $rel = trim(str_replace('\\', '/', $rel), '/ ');
+                if ($rel !== '') {
+                    $add[] = $rel;
+                    // name used by evb_items() for a path such as "a/../b"
+                    $real = str_replace('\\', '/', (string)realpath($aebBase . $rel));
+                    $root = rtrim(str_replace('\\', '/', (string)realpath($aebBase)), '/') . '/';
+                    if (strpos($real, $root) === 0) {
+                        $add[] = substr($real, strlen($root));
+                    }
+                }
             }
         }
-        $paths = evb_selected_paths($post, $aebBase, $aebP['custom'], $aebCore);
-        $extra = $aebP['zipdb'] ? array($sqlName => $aebSqlDir . $sqlName) : array();
-        $zipName = evb_unique_name($aebBackupDir, $aebSite . '_' . $aebStamp . ($aebUserSlug !== '' ? '_' . $aebUserSlug : '') . '_auto_bkp' . ($aebP['zipdb'] ? '_db' : '') . '.zip');
+        $selected = array();
+        foreach ($items as $group) {
+            foreach ($group as $path => $item) {
+                if (!$item['link'] && (in_array($aebP['bkpmode'], $item['presets'], true) || in_array((string)$path, $add, true))) {
+                    $selected[] = (string)$path;
+                }
+            }
+        }
+
+        $extra = array();
+        if ($aebZipDb) {
+            $sqlLocal = preg_replace('/\.gz$/', '', $sqlName);
+            $extra[$sqlLocal] = $aebSqlDir . $sqlName;
+            if ($sqlExt === '.sql.gz') {
+                // the zip always contains a plain .sql, like the archives of the module
+                $aebTmp = $aebBackupDir . 'evb_' . bin2hex(random_bytes(6)) . '.sql.part';
+                if (!@copy('compress.zlib://' . $aebSqlDir . $sqlName, $aebTmp)) {
+                    throw new RuntimeException('Unable to add the database to the archive');
+                }
+                $extra[$sqlLocal] = $aebTmp;
+            }
+        }
+        $info = array(
+            'evobackup' => $aebVersion,
+            'evo'       => (string)evb_cfg($modx, 'settings_version'),
+            'type'      => evb_preset($selected, $items),
+            'note'      => $aebAbout,
+            'user'      => $aebUser,
+            'db'        => $aebZipDb ? array('tables' => $dbStats['tables'], 'rows' => $dbStats['rows'], 'extra' => array_slice($dbStats['extra'], 0, 300)) : null,
+            'items'     => array_slice($selected, 0, 300),
+        );
         $archiver = new EvoBackupArchiver($aebBase, array(
-            $aebBackupDir,
-            $aebExtractDir !== $aebBase ? $aebExtractDir : '',
-            $aebCore !== '' ? $aebBase . $aebCore . '/storage' : '',
+            'exclude' => array($aebBackupDir !== $aebBase ? $aebBackupDir : '', $aebExtractDir !== $aebBase ? $aebExtractDir : ''),
+            // Evo 3 does not start without these folders: added empty
+            'empty'   => $aebCore === '' ? array() : array_map(function ($d) use ($aebBase, $aebCore) {
+                return $aebBase . $aebCore . '/storage/' . $d;
+            }, EvoBackupArchiver::$storageDirs),
+            'sql_dir' => $aebSqlDir,
         ));
-        $zipStats = $archiver->create($aebBackupDir . $zipName, $paths, $extra);
-        if ($aebP['zipdb'] && $aebP['deletesql']) {
-            unlink($aebSqlDir . $sqlName);
+        // written with a name of the module, that cleans the partial files, then renamed
+        $work = evb_unique_name($aebBackupDir, $aebSite . '_' . $aebStamp . '.zip');
+        $archiver->create($aebBackupDir . $work, evb_item_paths($selected, $aebBase), $extra, function ($files) use ($info) {
+            $info['files'] = $files;
+            return json_encode($info, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        });
+        $name = evb_unique_name($aebBackupDir, $aebSite . '_' . $aebStamp . ($aebUserSlug !== '' ? '_' . $aebUserSlug : '') . '_auto_bkp' . ($aebZipDb ? '_db' : '') . '.zip');
+        $zipName = @rename($aebBackupDir . $work, $aebBackupDir . $name) ? $name : $work;
+        if ($aebDeleteSql) {
+            @unlink($aebSqlDir . $sqlName);
         }
     }
 } catch (Throwable $e) {
+    $aebError = $e->getMessage();
+}
+if ($aebTmp !== '') {
+    @unlink($aebTmp);
+}
+if ($aebError !== '') {
+    evb_clean_partials(array($aebBackupDir, $aebSqlDir));
+}
+$aebState->running = false;
+evb_lock_mark($aebLock, false);
+if ($aebError !== '') {
+    evb_unlock($aebLock);
     evb_db_alive($modx);
-    $modx->logEvent(0, 3, 'AutoEvoBackup (' . evb_h($aebEvent) . '): ' . evb_h($e->getMessage()), 'AutoEvoBackup');
+    $modx->logEvent(0, 3, 'AutoEvoBackup (' . evb_h($aebEvent) . '): ' . evb_h($aebError), 'AutoEvoBackup');
     return;
 }
 
 // ------------------------------------------------------------------ keep the last N automatic backups
 $aebKeep = max(1, $aebP['number_of_backups']);
-$aebRotate = function ($dir, $ext, $marker) use ($aebKeep) {
-    $auto = array();
+$aebRotate = function ($dir, $ext, $marker, $current) use ($aebKeep) {
+    $auto = array($current);
     foreach (evb_list_files($dir, $ext) as $f) { // newest first
-        if (strpos($f['name'], $marker) !== false) {
+        if ($f['name'] !== $current && strpos($f['name'], $marker) !== false) {
             $auto[] = $f['name'];
         }
     }
@@ -229,10 +362,13 @@ $aebRotate = function ($dir, $ext, $marker) use ($aebKeep) {
         }
     }
 };
-$aebRotate($aebSqlDir, 'sql', '_auto_db_bkp');
-if ($zipName !== '') {
-    $aebRotate($aebBackupDir, 'zip', '_auto_bkp');
+if (!$aebDeleteSql) {
+    $aebRotate($aebSqlDir, 'sql', '_auto_db_bkp', $sqlName);
 }
+if ($zipName !== '') {
+    $aebRotate($aebBackupDir, 'zip', '_auto_bkp', $zipName);
+}
+evb_unlock($aebLock);
 
 // the connection of Evo may have been closed by the server during a long backup
 evb_db_alive($modx);
